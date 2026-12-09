@@ -1,0 +1,60 @@
+bundle:
+  name: retail-databricks-pipeline
+
+variables:
+  catalog:
+    description: "Unity Catalog target catalog name (no hardcoded _dev/_prod in code)"
+    default: retail_dev
+
+targets:
+  dev:
+    mode: development
+    default: true
+    variables:
+      catalog: retail_dev
+
+  prod:
+    mode: production
+    variables:
+      catalog: retail_prod
+
+resources:
+  jobs:
+    retail_medallion_pipeline:
+      name: "[${bundle.target}] Retail Medallion Pipeline"
+      # Intentionally unscheduled: triggered via external enterprise scheduler
+      # (Control-M / Stonebranch / Airflow) via Jobs REST API or manual `bundle run`.
+
+      environments:
+        - environment_key: serverless_default
+          spec:
+            client: "1"
+
+      tasks:
+        - task_key: bronze_ingest
+          environment_key: serverless_default
+          spark_python_task:
+            python_file: src/pipelines/bronze_ingest.py
+            parameters:
+              - "--catalog"
+              - "${var.catalog}"
+
+        - task_key: silver_transform
+          depends_on:
+            - task_key: bronze_ingest
+          environment_key: serverless_default
+          spark_python_task:
+            python_file: src/pipelines/silver_transform.py
+            parameters:
+              - "--catalog"
+              - "${var.catalog}"
+
+        - task_key: gold_aggregate
+          depends_on:
+            - task_key: silver_transform
+          environment_key: serverless_default
+          spark_python_task:
+            python_file: src/pipelines/gold_aggregate.py
+            parameters:
+              - "--catalog"
+              - "${var.catalog}"
